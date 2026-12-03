@@ -22,6 +22,9 @@ services:
       ZTE_IP: ${ZTE_IP:-192.168.0.1}
       PASSWORD: ${PASSWORD:?}
       TEL_NUMBER: ${TEL_NUMBER:-}
+      TEL_NATALIA: ${TEL_NATALIA:-}
+      TEL_TOMEK: ${TEL_TOMEK:-}
+      TEL_TOMEK_FIRMOWY: ${TEL_TOMEK_FIRMOWY:-}
       API_TOKEN: ${API_TOKEN:?}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM: ${RESEND_FROM:-modem@xlap.pl}
@@ -48,6 +51,7 @@ Port GUI pozostaje wewnętrzny w sieci Docker. Panel i jego trasy SMS nie mają 
 | `ZTE_IP` | IPv4 modemu, domyślnie `192.168.0.1`. Alias `ZTE_I`. |
 | `PASSWORD` | Wymagane hasło panelu ZTE. |
 | `TEL_NUMBER` | Opcjonalny domyślny numer SMS w formacie E.164. Alias `TEL_NUMER`. |
+| `TEL_NATALIA`, `TEL_TOMEK`, `TEL_TOMEK_FIRMOWY` | Numery trzech kontaktów w panelu. Dla numeru firmowego domyślną wartością jest `TEL_NUMBER`. |
 | `API_TOKEN` | Wymagany token ASCII do REST i MCP. |
 | `RESEND_API_KEY` | Klucz Resend z prawem wysyłki, potrzebny dla e-maili i forwardowania. |
 | `RESEND_FROM` | Nadawca Resend, domyślnie `modem@xlap.pl`. |
@@ -195,7 +199,17 @@ Zmiana odbiorcy dotyczy nowo wykrytych SMS-ów. Wyłączenie zatrzymuje forwardi
 
 ### Trasy panelu WWW (port 38473)
 
-`GET /` otwiera panel. Jego skrypt korzysta pod tym samym adresem z `GET /sms`, `POST /sms`, `DELETE /sms/{message_id}`, `GET /forwarding` i `PUT /forwarding`. Parametry i wyniki są zgodne z opisem REST. Przeglądarka korzysta z sesji Cloudflare Access. Token API i klucz Resend pozostają po stronie serwera.
+Panel grupuje wiadomości według numeru. W widoku rozmowy podaje kierunek, nazwę znanego kontaktu, numer oraz czas wiadomości. Wybierz **Nowa**, aby wskazać kontakt z listy albo wpisać numer ręcznie. Numery kontaktów są pobierane z konfiguracji serwera. Kontakty bez przypisanego numeru są oznaczone na liście. Odczyt, wysyłka, usuwanie i zapis ustawień działają asynchronicznie. Aktywna karta odświeża rozmowy co 15 sekund.
+
+| Trasa GUI | Działanie |
+|---|---|
+| `GET /` | Widok rozmów. |
+| `GET /contacts` | Lista trzech obiektów z polami `name` i `number`. Pusty numer oznacza brak konfiguracji. |
+| `GET /sms`, `DELETE /sms/{message_id}` | Lista i usuwanie jak w REST. |
+| `POST /sms` | Pola `message`, `number` i opcjonalne `confirmed` (domyślnie false). Po usunięciu odstępów, nawiasów, kropek i myślników panel dopisuje `+48` do dziewięciu cyfr. Akceptuje również `+48` i dziewięć cyfr. Dla innego niepustego adresu serwer zwraca 409 z `{"detail":{"confirm_number":"8080"}}`. Dopiero po potwierdzeniu panel ponawia żądanie z `confirmed:true` i wysyła na pokazany adres, np. krótki numer bez prefiksu. Wynik wysyłki zależy od modemu i operatora. |
+| `GET /forwarding`, `PUT /forwarding` | Stan i zapis ustawień przekazywania jak w REST. |
+
+Żądania panelu korzystają z sesji Cloudflare Access. Reguła potwierdzania nietypowego numeru dotyczy portu GUI. REST i MCP na porcie 37841 przyjmują numer w formacie E.164.
 
 ### GET /openapi.json
 
