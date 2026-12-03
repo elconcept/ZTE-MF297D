@@ -59,6 +59,41 @@ Port GUI pozostaje wewnętrzny w sieci Docker. Panel i jego trasy SMS nie mają 
 
 Adres odbiorcy forwardowania ustawia się w panelu. GitHub Actions publikuje obraz. Sekrety repozytorium i zmienne środowiskowe Portainera są konfigurowane osobno. Przy uruchomieniu przez Docker CLI konfigurację aplikacji można przekazać przez `--env-file .env`.
 
+## Klient SMSAPI — wysyłka przez kartę SIM
+
+Dla natychmiastowej wysyłki z oficjalnego klienta Python ustaw bazę na adres API z końcowym ukośnikiem i użyj tokenu skonfigurowanego w `API_TOKEN`. Klient sam dopisuje `sms.do`. W LAN wystarczy Bearer. Przy dostępie przez publiczny host obowiązuje także skonfigurowana polityka Cloudflare Access. Klient obsługujący wyłącznie Bearer potrzebuje dostępu przez LAN albo połączenia, które już spełnia tę politykę.
+
+```python
+import os
+from smsapi.client import Client
+
+client = Client("http://IP_SYNOLOGY:37841/", access_token=os.environ["API_TOKEN"])
+for result in client.sms.send(to="48500100200", message="Próba", test=1):
+    print(result.id, result.number, result.parts)
+for contact in client.contacts.list_contacts():
+    print(contact.first_name, contact.last_name, contact.phone_number)
+```
+
+| Trasa | Żądanie i wynik |
+|---|---|
+| `POST /sms.do` | Parametry w query string, formularzu URL-encoded lub multipart. Wymaga Bearera. Domyślna odpowiedź tekstowa to `OK:<id>:0` lub `ERROR:<kod>`. Dla wielu odbiorców odpowiedzi tekstowe zawierają też numer i są oddzielone średnikami. |
+| `GET /sms.do` | Ten sam kontrakt wysyłki z parametrami w URL. Do wysyłki zalecany jest POST. |
+| `GET /contacts` na porcie API | Odczyt skonfigurowanych kontaktów w formacie `{"size":1,"collection":[{"id":"1","first_name":"Natalia","last_name":"Czaplińska","phone_number":"48500100200"}]}`. Dostępne są `offset`, `limit`, `sort`, wyszukiwanie `q` i filtrowanie po numerze, imieniu lub nazwisku. |
+
+| Parametry wysyłki | Zachowanie adaptera |
+|---|---|
+| `to`, `message`, `from` | Jeden numer albo lista rozdzielona przecinkami. Dziewięć cyfr oznacza numer polski. Numery międzynarodowe można podać z prefiksem kraju, `+` albo `00`. Nadawcą jest karta SIM. Dopuszczalne `from` to puste lub `2way`. |
+| `format=json`, `details=1` | Wynik zawiera `count` i `list`. Każdy wpis ma `id`, `points`, `number`, `date_sent`, `submitted_number`, `status`, `error`, `idx` i `parts`. Dla zwykłej wysyłki `details` dodaje tekst, długość, części i listę odrzuconych numerów. Punkty wynoszą zero. ID nadaje lokalny adapter. |
+| `test=1` | Walidacja i odpowiedź bez wysłania SMS-a. Przy rzeczywistej wysyłce status `SENT` oznacza potwierdzenie modemu. |
+| `encoding`, `normalize`, `nounicode`, `max_parts` | UTF-8, Windows-1250 i ISO-8859-2. Bez jawnego kodowania adapter próbuje UTF-8, a następnie Windows-1250. Limity uwzględniają rozszerzony alfabet GSM i jednostki UTF-16. Maksymalnie 10 części. |
+| `idx`, `check_idx=1` | Identyfikator użytkownika. Przy wielu numerach identyfikatory rozdziela znak pipe. Rezerwacja w SQLite w `DATA_DIR` chroni przed ponowieniem przez 24 godziny, również po utracie odpowiedzi modemu. |
+| `skip_foreign`, `allow_duplicates`, `param1`–`param4` | Pomijanie numerów zagranicznych, dopuszczanie duplikatów i podstawienia `[%1%]`–`[%4%]`. Wartości dla kolejnych odbiorców rozdziela znak pipe. |
+| `date`, `date_validate` | Data przeszła oznacza natychmiastową wysyłkę. Przyszły termin zwraca błąd usługi. |
+
+Błędy aplikacyjne mają postać np. `{"error":13,"message":"No correct phone numbers","invalid_numbers":[... ]}` przy `format=json`. Przykładowe kody to 11 (treść), 12 (liczba części), 13 (odbiorca), 14 (pole nadawcy), 53 (powtórzony idx), 110 (niedostępna opcja) i 200 (błąd wysyłki modemu). Operacja jest synchroniczna i wysyła kolejne wiadomości pojedynczo. Przy większych listach uwzględnij czas wykonania w kliencie.
+
+**Zakres zgodności:** adapter obsługuje opisaną wyżej wysyłkę i odczyt kontaktów. Harmonogram, nazwy nadawcy Pro, kanały Fast/Flash, callbacki doręczeń, hostowane szablony, grupy i usługi marketingowe wymagają dodatkowej implementacji lub usług operatora. Żądanie z niedostępną opcją wysyłki jest odrzucane przed nadaniem. Interfejs GUI i katalog MCP mają odrębne kontrakty. [Dokumentacja SMSAPI](https://www.smsapi.pl/docs)
+
 ## Jak wywołać API
 
 W przykładach używamy powłoki z `curl`. Ustaw `API_TOKEN` na wartość z konfiguracji serwera, a następnie:

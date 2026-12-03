@@ -8,3 +8,4 @@
 !gui.py
 !serve.py
 !inbox.html
+!smsapi_adapter.py

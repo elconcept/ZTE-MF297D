@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse
 from forwarding import Forwarder, Settings
 from mailer import Mail, MailError, deliver
 from router import Router, RouterError
+from smsapi_adapter import routes as smsapi_routes
 
 router = Router()
 token = os.environ["API_TOKEN"].encode("ascii")
@@ -126,6 +127,7 @@ async def send_email(mail: Mail) -> dict:
     return await deliver(mail)
 
 
+api.include_router(smsapi_routes(router))
 api.router.routes.extend(http_app.routes)
 api.router.routes.extend(mcp.sse_app().routes)
 

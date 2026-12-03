@@ -81,11 +81,11 @@ class Session:
                 raise RouterError("Modem zgłosił błąd operacji SMS.")
         raise RouterError("Wynik nieznany. Sprawdź skrzynkę przed ponowieniem.")
 
-    async def send(self, number, message):
+    async def send(self, number, message, *, encoding=None):
         now = datetime.now().astimezone()
         timestamp = now.strftime("%y;%m;%d;%H;%M;%S;") + format(int(now.utcoffset().total_seconds()/3600), "+d")
         await self.command("SEND_SMS", Number=number, sms_time=timestamp,
             MessageBody=message.encode("utf-16-be").hex().upper(), ID="-1",
-            encode_type="GSM7_default" if message.isascii() and all(c.isalnum() or c in " .,?!-" for c in message) else "UNICODE")
+            encode_type=encoding or ("GSM7_default" if message.isascii() and all(c.isalnum() or c in " .,?!-" for c in message) else "UNICODE"))
         return await self.complete_sms(4)
 

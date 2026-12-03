@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app import delete_sms, forwarding_status, list_sms, router, router_error, set_forwarding
 from mailer import MailError
 from router import RouterError
+from smsapi_adapter import contacts_config
 
 gui = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 gui.add_exception_handler(RouterError, router_error)
@@ -22,12 +23,7 @@ gui.delete("/sms/{message_id}")(delete_sms)
 
 @gui.get("/contacts")
 async def contacts():
-    return [
-        {"name": "Natalia Czaplińska", "number": os.getenv("TEL_NATALIA") or ""},
-        {"name": "Tomek Kaczmarczyk", "number": os.getenv("TEL_TOMEK") or ""},
-        {"name": "Tomek Kaczmarczyk Firmowy", "number": os.getenv("TEL_TOMEK_FIRMOWY")
-         or os.getenv("TEL_NUMBER") or os.getenv("TEL_NUMER") or ""},
-    ]
+    return contacts_config()
 
 
 class ChatSMS(BaseModel):
