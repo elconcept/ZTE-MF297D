@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiadomości SMS · MODEM-LTE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4ef;color:#192e28;font:16px/1.5 "Segoe UI",sans-serif}header{background:#193a32;color:white;padding:18px max(5vw,20px);font:700 17px monospace}main{max-width:1180px;margin:36px auto;padding:0 20px;display:grid;grid-template-columns:1.55fr 1fr;gap:24px;align-items:start}section{background:white;border:1px solid #cbd4ce;border-radius:12px;padding:24px}h1,h2{font-size:24px;margin:0}label{display:block;font-weight:600;margin:16px 0 4px}input,textarea,select,button{font:inherit;border:1px solid #aebdb4;border-radius:6px;padding:7px 12px;background:white;color:inherit}input,textarea{width:100%}textarea{resize:vertical}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}.primary{background:#1b5948;color:white;border:0;padding:10px 20px}.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}article{padding:18px 0;border-top:1px solid #d6ddd8}article p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}article small{color:#54685e}article button{font-size:14px;color:#8e372c}#items{margin:16px 0}output{display:block;margin:10px 0}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #4285b1}@media(max-width:750px){main{grid-template-columns:1fr;margin:18px auto}section{padding:16px}}
+</style>
+<header>MODEM-LTE</header>
+<main><section><div class="row"><h1>Wiadomości SMS</h1><button id="refresh">Odśwież</button></div>
+<label for="store">Pamięć</label><select id="store"><option value="1">Modem</option><option value="0">Karta SIM</option></select>
+<output id="status" role="status"></output><div id="items"></div>
+<nav aria-label="Strony wiadomości"><button id="prev">Wstecz</button><span id="page"></span><button id="next">Dalej</button></nav>
+</section><section><h2>Nowy SMS</h2><form id="form"><label for="number">Numer odbiorcy</label>
+<input id="number" type="tel" placeholder="Domyślny numer modemu" pattern="\+[1-9][0-9]{6,14}">
+<label for="message">Treść wiadomości</label><textarea id="message" rows="6" required maxlength="160"></textarea>
+<div class="row"><small id="count">0 / 160</small><button class="primary" id="send">Wyślij SMS</button></div>
+<output id="result" role="status"></output></form></section>
+<section><h2>Przekazywanie na e-mail</h2><form id="forward"><label for="recipient">Adres odbiorcy</label>
+<input id="recipient" type="email" autocomplete="email"><label><input id="enabled" style="width:auto" type="checkbox"> Przekazuj nowe odebrane SMS-y</label>
+<button id="save" disabled>Zapisz</button><output id="forwardStatus" role="status"></output></form></section></main>
+<script>
+const el=id=>document.getElementById(id);
+let page=0, generation=0;
+async function request(path, options) {
+  const response=await fetch(path,{cache:'no-store',...options});
+  if(!response.ok){
+    const data=await response.json().catch(()=>({}));
+    throw new Error(typeof data.detail==='string'?data.detail:'Błąd żądania HTTP '+response.status);
+  }
+  return response.json();
+}
+function render(item){
+  const card=document.createElement('article'), head=document.createElement('div'), sender=document.createElement('strong'), meta=document.createElement('small'), body=document.createElement('p'), del=document.createElement('button');
+  head.className='row';sender.textContent=item.number || 'Bez numeru';
+  meta.textContent=({'0':'Odebrany','1':'Nowy','2':'Wysłany','3':'Szkic'}[item.tag] || 'SMS')+' · '+item.date;
+  body.textContent=item.text ?? 'Nie udało się odczytać treści.';
+  del.textContent='Usuń';del.onclick=async()=>{
+    if(!confirm('Usunąć wiadomość nr '+item.id+'?'))return;
+    del.disabled=true;
+    try{await request('/sms/'+encodeURIComponent(item.id),{method:'DELETE'});await load();}
+    catch(error){el('status').textContent=error.message;del.disabled=false;}
+  };
+  head.append(sender,meta);card.append(head,body,del);return card;
+}
+async function load(){
+  const rev=++generation;
+  el('prev').disabled=el('next').disabled=true;
+  el('status').textContent='Pobieranie…';el('items').replaceChildren();el('page').textContent='Strona '+(page+1);
+  try{
+    const {messages}=await request('/sms?limit=20&page='+page+'&store='+el('store').value);
+    if(rev!==generation)return;
+    el('items').replaceChildren(...messages.map(render));el('status').textContent=messages.length?'':'Brak wiadomości na tej stronie.';
+    el('next').disabled=messages.length<20;
+  }catch(error){if(rev===generation)el('status').textContent=error.message;}
+  finally{if(rev===generation)el('prev').disabled=page===0;}
+}
+el('prev').onclick=()=>{page--;load();};el('next').onclick=()=>{page++;load();};
+el('store').onchange=()=>{page=0;load();};el('refresh').onclick=load;
+el('message').oninput=()=>{el('count').textContent=el('message').value.length+' / 160';};
+el('form').onsubmit=async event=>{
+  event.preventDefault();el('send').disabled=true;el('result').textContent='Wysyłanie…';
+  try{await request('/sms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:el('number').value||null,message:el('message').value})});
+    el('message').value='';el('message').oninput();el('result').textContent='Modem potwierdził wysyłkę.';page=0;await load();
+  }catch(error){el('result').textContent=error.message;}finally{el('send').disabled=false;}
+};
+async function showSettings(){
+  try{
+    const data=await request('/forwarding');
+    el('recipient').value=data.recipient||'';el('enabled').checked=data.enabled;
+    el('forwardStatus').textContent=data.last_error || (data.enabled?'Włączone':'Wyłączone');
+    el('save').disabled=false;
+  }catch(error){el('forwardStatus').textContent=error.message;}
+}
+el('forward').onsubmit=async event=>{
+  event.preventDefault();el('save').disabled=true;
+  try{
+    await request('/forwarding',{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({enabled:el('enabled').checked,recipient:el('recipient').value||null})});
+    await showSettings();
+  }catch(error){el('forwardStatus').textContent=error.message;el('save').disabled=false;}
+};
+load();showSettings();
+</script></html>

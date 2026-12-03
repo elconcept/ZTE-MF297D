@@ -2,7 +2,9 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py router.py ./
+COPY app.py router.py forwarding.py mailer.py gui.py serve.py inbox.html ./
+RUN mkdir -p /data && chown 65534:65534 /data
+ENV DATA_DIR=/data
 USER 65534:65534
-EXPOSE 8000
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 37841 38473
+CMD ["python", "serve.py"]

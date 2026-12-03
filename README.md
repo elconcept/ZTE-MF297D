@@ -1,25 +1,66 @@
 # ZTE MF297D — SMS przez REST i MCP
 
-Serwis w Pythonie udostępnia pięć operacji panelu ZTE przez REST, MCP Streamable HTTP i MCP SSE. Host lub kontener musi mieć trasę do panelu routera. Na polskim firmware MF297D sprawdzono wysłanie wiadomości, odczyt jej treści i usunięcie konkretnego wpisu.
+Serwis udostępnia REST i MCP pod wspólnym portem **37841**, a panel SMS na oddzielnym porcie **38473**. Panel umożliwia wysyłkę, odczyt i usuwanie SMS-ów oraz konfigurację przekazywania nowych wiadomości na e-mail.
 
-## Uruchomienie
+## Uruchomienie na Synology przez Portainer
 
-Skopiuj `.env.example` do `.env` i uzupełnij wartości. `ZTE_IP` oznacza adres IPv4 panelu, `PASSWORD` jego hasło administratora, `TEL_NUMBER` domyślny numer odbiorcy w formacie E.164, a `API_TOKEN` wspólny token klientów REST i MCP. Wrapper akceptuje także pisownię `ZTE_I` i `TEL_NUMER`. Kontener otrzymuje konfigurację przy uruchomieniu. Dane logowania do Docker Hub są potrzebne tylko w GitHub Actions.
+Kontener **MODEM-LTE** musi mieć trasę do routera oraz połączenie z API Resend. Poniżej przykład definicji stosu. W Portainerze ustaw zmienne środowiskowe lub wczytaj je z pliku przygotowanego według `.env.example`. `TUNNEL_NETWORK` oznacza istniejącą sieć Docker współdzieloną z procesem cloudflared. `LOGIN_DOCKERHUB` to nazwa konta publikującego obraz.
 
-```sh
-docker run -d --name zte-mf297d --restart unless-stopped \
-  --env-file .env -p 127.0.0.1:8000:8000 \
-  "${LOGIN_DOCKERHUB}/zte-mf297d:latest"
+```yaml
+services:
+  modem:
+    image: ${LOGIN_DOCKERHUB}/zte-mf297d:latest
+    container_name: MODEM-LTE
+    restart: unless-stopped
+    ports:
+      - "37841:37841"
+    volumes:
+      - modem-data:/data
+    networks:
+      - tunnel
+    environment:
+      ZTE_IP: ${ZTE_IP:-192.168.0.1}
+      PASSWORD: ${PASSWORD:?}
+      TEL_NUMBER: ${TEL_NUMBER:-}
+      API_TOKEN: ${API_TOKEN:?}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-modem@xlap.pl}
+networks:
+  tunnel:
+    external: true
+    name: ${TUNNEL_NETWORK:?}
+volumes:
+  modem-data:
 ```
 
-W powłoce ustaw `LOGIN_DOCKERHUB` na nazwę konta publikującego obraz. Adres nasłuchu po stronie hosta można zmienić w opcji `-p`. Uruchom jedną instancję z jednym procesem roboczym, ponieważ modem współdzieli status operacji SMS. Lokalnie wystarczy Python 3.12, `pip install -r requirements.txt` i `uvicorn app:app` w katalogu zawierającym `.env`.
+| Dostęp | Adres docelowy | Uwierzytelnienie |
+|---|---|---|
+| REST i MCP z LAN | `http://IP_SYNOLOGY:37841` | Bearer API_TOKEN |
+| REST i MCP przez tunel | `http://MODEM-LTE:37841` | Cloudflare Access na publicznym hoście i Bearer API_TOKEN w aplikacji |
+| Panel przez tunel | `http://MODEM-LTE:38473` | Cloudflare Access na drugim publicznym hoście |
+
+Port GUI pozostaje wewnętrzny w sieci Docker. Panel i jego trasy SMS nie mają logowania aplikacyjnego. Każdy klient z bezpośrednim dostępem do portu kontenera 38473 może z nich korzystać. Konfigurację hostów tunelu i polityk Access wykonuje operator. Oba serwery współdzielą jedną kolejkę dostępu do modemu w ramach jednego procesu.
+
+## Konfiguracja
+
+| Zmienna | Znaczenie |
+|---|---|
+| `ZTE_IP` | IPv4 modemu, domyślnie `192.168.0.1`. Alias `ZTE_I`. |
+| `PASSWORD` | Wymagane hasło panelu ZTE. |
+| `TEL_NUMBER` | Opcjonalny domyślny numer SMS w formacie E.164. Alias `TEL_NUMER`. |
+| `API_TOKEN` | Wymagany token ASCII do REST i MCP. |
+| `RESEND_API_KEY` | Klucz Resend z prawem wysyłki, potrzebny dla e-maili i forwardowania. |
+| `RESEND_FROM` | Nadawca Resend, domyślnie `modem@xlap.pl`. |
+| `DATA_DIR` | W obrazie `/data`, przy uruchomieniu z kodu katalog `data`. Proces kontenera (UID 65534) potrzebuje prawa zapisu. |
+
+Adres odbiorcy forwardowania ustawia się w panelu. GitHub Actions publikuje obraz. Sekrety repozytorium i zmienne środowiskowe Portainera są konfigurowane osobno. Przy uruchomieniu przez Docker CLI konfigurację aplikacji można przekazać przez `--env-file .env`.
 
 ## Jak wywołać API
 
 W przykładach używamy powłoki z `curl`. Ustaw `API_TOKEN` na wartość z konfiguracji serwera, a następnie:
 
 ```sh
-BASE=http://127.0.0.1:8000
+BASE=http://127.0.0.1:37841
 AUTH="Authorization: Bearer ${API_TOKEN}"
 ```
 
@@ -27,6 +68,8 @@ Każde żądanie, również pobranie schematu i otwarcie strumienia SSE, wymaga 
 
 | Operacja | REST | MCP |
 |---|---|---|
+| Wyślij e-mail | `POST /emails` | `send_email` |
+| Konfiguracja forwardowania | `GET /forwarding`, `PUT /forwarding` | Panel i REST |
 | Wyślij SMS | `POST /sms` | `send_sms` |
 | Odczytaj stronę wiadomości | `GET /sms` | `list_sms` |
 | Usuń pojedynczą wiadomość | `DELETE /sms/{message_id}` | `delete_sms` |
@@ -58,7 +101,7 @@ Parametry REST są w query string. MCP przyjmuje te same pola bezpośrednio w `a
 | Pole | Typ | Domyślnie | Znaczenie |
 |---|---|---:|---|
 | `page` | integer ≥ 0 | 0 | Indeks strony, od zera. |
-| `limit` | integer 1–500 | 50 | Liczba wpisów żądanych od firmware na stronę. |
+| `limit` | integer 1–500 | 50 | Maksymalna liczba wpisów zwracanych na stronę. Wrapper dzieli lokalnie listę pobraną z modemu (do 500 wpisów). |
 | `store` | integer 0 lub 1 | 1 | 1 wybiera pamięć modemu, 0 pamięć SIM. |
 
 ```sh
@@ -119,6 +162,40 @@ curl -H "$AUTH" "$BASE/status"
 ```json
 {"wa_inner_version":"BD_TMOPLMF297DMODV1.0.0B05 [Feb 24 2023 17:53:52]","cr_version":"CR_STDPLMF297DV1.0.0B10","network_type":"LTE_A","ppp_status":"ipv4_ipv6_connected","lte_rsrp":"-116"}
 ```
+
+### POST /emails · send_email
+
+Wysyła e-mail tekstowy przez Resend. Wymaga Bearer i skonfigurowanego nadawcy. Wszystkie pola są wymagane. `to` jest jednym adresem pocztowym (do 254 znaków), `subject` ma 1–250 znaków, a `text` 1–100000 znaków.
+
+```sh
+curl -H "$AUTH" -H 'Content-Type: application/json' --data '{"to":"kontakt@example.org","subject":"Stan łącza","text":"Połączenie działa."}' "$BASE/emails"
+```
+
+**MCP** `{"name":"send_email","arguments":{"mail":{"to":"kontakt@example.org","subject":"Stan łącza","text":"Połączenie działa."}}}`
+
+**Wynik REST 200** zawiera `{"id":"49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}`. To identyfikator przyjęcia przez Resend. Błędy konfiguracji i komunikacji z Resend dają 502, błędy danych 422. [API Resend](https://resend.com/docs/api-reference/emails/send-email)
+
+### GET /forwarding i PUT /forwarding
+
+GET zwraca bieżące ustawienia i stan kolejki. PUT zapisuje przełącznik `enabled` (wymagany boolean) i opcjonalny `recipient` (adres e-mail). Pominięcie odbiorcy lub przekazanie null zachowuje ostatni adres. Pierwsze włączenie wymaga adresu. Odpowiedź 200 ma ten sam kształt w obu operacjach. Konfiguracja jest dostępna również w GUI. W katalogu MCP dodano wyłącznie narzędzie wysyłki e-maila.
+
+```sh
+curl -H "$AUTH" "$BASE/forwarding"
+curl -X PUT -H "$AUTH" -H 'Content-Type: application/json' --data '{"enabled":true,"recipient":"kontakt@example.org"}' "$BASE/forwarding"
+curl -X PUT -H "$AUTH" -H 'Content-Type: application/json' --data '{"enabled":false}' "$BASE/forwarding"
+```
+
+```json
+{"enabled":true,"recipient":"kontakt@example.org","pending":0,"last_error":null}
+```
+
+Początkowo przekazywanie jest wyłączone. Włączenie zapisuje obecny stan obu pamięci. Proces co 30 sekund po zakończeniu poprzedniego cyklu sprawdza odebrane SMS-y (tag 0 lub 1) i przekazuje nowe wpisy na wybrany adres. SMS usunięty przed odczytem może zostać pominięty. Stan przełącznika, odbiorca, identyfikatory i wiadomości oczekujące na wysyłkę są przechowywane w SQLite. Po restarcie z tym samym wolumenem przesyłanie jest wznawiane. Pole `pending` oznacza liczbę oczekujących e-maili, `last_error` ostatni błąd bieżącego procesu.
+
+Zmiana odbiorcy dotyczy nowo wykrytych SMS-ów. Wyłączenie zatrzymuje forwarding i usuwa niewysłane pozycje z kolejki. Ponowna aktywacja zaczyna od aktualnej zawartości skrzynek. Przy ponowieniu po błędzie worker wysyła ten sam klucz idempotencji. Resend pamięta taki klucz przez 24 godziny. [Klucze idempotencji Resend](https://resend.com/docs/dashboard/emails/idempotency-keys)
+
+### Trasy panelu WWW (port 38473)
+
+`GET /` otwiera panel. Jego skrypt korzysta pod tym samym adresem z `GET /sms`, `POST /sms`, `DELETE /sms/{message_id}`, `GET /forwarding` i `PUT /forwarding`. Parametry i wyniki są zgodne z opisem REST. Przeglądarka korzysta z sesji Cloudflare Access. Token API i klucz Resend pozostają po stronie serwera.
 
 ### GET /openapi.json
 

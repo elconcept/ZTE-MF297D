@@ -1,7 +1,8 @@
+import asyncio
 import os
 import re
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated
 
 from fastapi import FastAPI
@@ -9,6 +10,8 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
+from forwarding import Forwarder, Settings
+from mailer import Mail, MailError, deliver
 from router import Router, RouterError
 
 router = Router()
@@ -23,12 +26,20 @@ http_app = mcp.streamable_http_app()
 @asynccontextmanager
 async def lifespan(app):
     async with mcp.session_manager.run():
-        yield
+        forwarder.initialize()
+        worker = asyncio.create_task(forwarder.run())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 api = FastAPI(title="ZTE MF297D", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
+@api.exception_handler(MailError)
 @api.exception_handler(RouterError)
 async def router_error(request, exc):
     return JSONResponse({"detail": str(exc)}, status_code=502)
@@ -57,8 +68,10 @@ async def list_sms(page: Annotated[int, Field(ge=0)] = 0,
                    store: Annotated[int, Field(ge=0, le=1)] = 1) -> dict:
     """Odczytaj stronę wiadomości z pamięci modemu (1) lub SIM (0)."""
     async with router.session() as session:
-        data = await session.read("sms_data_total", page=page, data_per_page=limit,
+        data = await session.read("sms_data_total", page=0, data_per_page=500,
                                   mem_store=store, tags=10, order_by="order by id desc")
+        start = page * limit
+        data["messages"] = data["messages"][start:start + limit]
         for item in data["messages"]:
             raw = item.get("content", "")
             try:
@@ -91,6 +104,26 @@ async def modem_status() -> dict:
     """Odczytaj wersję firmware, stan LTE oraz RSRP."""
     async with router.session() as session:
         return await session.read("wa_inner_version,cr_version,network_type,ppp_status,lte_rsrp", multi_data=1)
+
+
+forwarder = Forwarder(list_sms)
+
+
+@api.get("/forwarding")
+async def forwarding_status():
+    return forwarder.status()
+
+
+@api.put("/forwarding")
+async def set_forwarding(config: Settings):
+    return await forwarder.configure(config)
+
+
+@api.post("/emails")
+@mcp.tool()
+async def send_email(mail: Mail) -> dict:
+    """Wyślij e-mail tekstowy przez Resend."""
+    return await deliver(mail)
 
 
 api.router.routes.extend(http_app.routes)
