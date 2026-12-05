@@ -2,7 +2,9 @@ import os
 from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from addressbook import resolve
 
 Address = Annotated[str, Field(max_length=254, pattern=r"^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$")]
 
@@ -11,6 +13,11 @@ class Mail(BaseModel):
     to: Address = Field(default_factory=lambda: os.getenv("EMAIL_DEFAULT_TO", ""), validate_default=True)
     subject: Annotated[str, Field(min_length=1, max_length=250)]
     text: Annotated[str, Field(min_length=1, max_length=100000)]
+
+    @field_validator("to", mode="before", json_schema_input_type=str | int)
+    @classmethod
+    def resolve_to(cls, value):
+        return resolve(value, "email")
 
 
 class MailError(RuntimeError):

@@ -13,16 +13,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - run: pipx run --spec ruff==0.14.10 ruff check .
+      - run: docker build -t modem-ci .
+      - name: E2E
+        run: |
+          docker run -d --name modem-ci -e API_TOKEN=ci-token -e PASSWORD=ci-password -e ZTE_IP=127.0.0.1 modem-ci
+          docker exec -i modem-ci python - < tests/e2e.py
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.LOGIN_DOCKERHUB }}
           password: ${{ secrets.PAT_DOCKERHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ secrets.LOGIN_DOCKERHUB }}/zte-mf297d:latest
-            ${{ secrets.LOGIN_DOCKERHUB }}/zte-mf297d:${{ github.sha }}
-
+      - name: Publish verified image
+        env:
+          REPO: ${{ secrets.LOGIN_DOCKERHUB }}/zte-mf297d
+        run: |
+          docker tag modem-ci "$REPO:$GITHUB_SHA"
+          docker push "$REPO:$GITHUB_SHA"
+          docker tag modem-ci "$REPO:latest"
+          docker push "$REPO:latest"

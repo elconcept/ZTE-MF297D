@@ -1,7 +1,5 @@
 """HTTP adapter for immediate SMSAPI sends over the local SIM."""
 
-from addressbook import contacts_config
-
 import os
 import re
 import secrets
@@ -16,6 +14,7 @@ from urllib.parse import parse_qsl
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from addressbook import contacts_config, resolve
 from router import RouterError
 
 GSM = set(
@@ -173,9 +172,9 @@ def routes(router):
                 continue
             if q.casefold() in (contact["name"] + " " + number).casefold():
                 rows.append(
-                    dict(
-                        id=str(i), first_name=first, last_name=last, phone_number=number
-                    )
+                    {
+                        "id": str(i), "first_name": first, "last_name": last, "phone_number": number
+                    }
                 )
         if order:
             rows.sort(
@@ -241,7 +240,7 @@ def routes(router):
         for pos in range(len(submitted)):
             msg = re.sub(
                 r"\[%([1-4])%\]",
-                lambda m: (
+                lambda m, pos=pos: (
                     values["param" + m[1]][pos] if "param" + m[1] in values else m[0]
                 ),
                 template,
@@ -269,15 +268,20 @@ def routes(router):
         seen, invalid, recipients = set(), [], []
         for raw_number, idx, content in zip(submitted, indices, prepared):
             number = digits(raw_number)
+            if not number:
+                try:
+                    number = digits(resolve(raw_number, "number"))
+                except ValueError:
+                    pass
             if not number or (
                 p.get("skip_foreign") == "1" and not number.startswith("48")
             ):
                 invalid.append(
-                    dict(
-                        number=number or raw_number,
-                        submitted_number=raw_number,
-                        message="Invalid phone number",
-                    )
+                    {
+                        "number": number or raw_number,
+                        "submitted_number": raw_number,
+                        "message": "Invalid phone number",
+                    }
                 )
             elif number not in seen or p.get("allow_duplicates") == "1":
                 recipients.append((raw_number, number, idx, content))
@@ -306,22 +310,22 @@ def routes(router):
                     "Non-unique idx" if failure == 53 else "SMS submission failed",
                 )
             results.append(
-                dict(
-                    id=str(secrets.randbelow(9 * 10**18) + 10**18)
+                {
+                    "id": str(secrets.randbelow(9 * 10**18) + 10**18)
                     if not failure
                     else None,
-                    points=0,
-                    number=number,
-                    date_sent=int(time.time()),
-                    submitted_number=original,
-                    status="FAILED" if failure else ("QUEUE" if test else "SENT"),
-                    error=failure,
-                    idx=idx,
-                    parts=parts,
-                )
+                    "points": 0,
+                    "number": number,
+                    "date_sent": int(time.time()),
+                    "submitted_number": original,
+                    "status": "FAILED" if failure else ("QUEUE" if test else "SENT"),
+                    "error": failure,
+                    "idx": idx,
+                    "parts": parts,
+                }
             )
         if p.get("format") == "json":
-            body = dict(count=len(results), list=results)
+            body = {"count": len(results), "list": results}
             if p.get("details") == "1":
                 body.update(invalid_numbers=invalid)
                 if not values or len(results) == 1:

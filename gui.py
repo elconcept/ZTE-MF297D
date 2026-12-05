@@ -7,10 +7,25 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import delete_sms, forwarding_status, list_sms, router, router_error, set_forwarding
+from addressbook import (
+    Contact,
+    contacts_config,
+    default_phone,
+    normalize,
+    remove_contact,
+    resolve,
+    save_contact,
+)
+from app import (
+    delete_sms,
+    forwarding_status,
+    list_sms,
+    router,
+    router_error,
+    set_forwarding,
+)
 from mailer import MailError
 from router import RouterError
-from addressbook import Contact, contacts_config, save_contact, remove_contact, default_phone, normalize
 
 gui = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 gui.add_exception_handler(RouterError, router_error)
@@ -40,6 +55,12 @@ class ChatSMS(BaseModel):
 @gui.post("/sms")
 async def chat_send(sms: ChatSMS):
     number = normalize(sms.number if sms.number is not None else default_phone())
+    if sms.number is not None:
+        try:
+            number = resolve(sms.number, "number")
+        except ValueError as exc:
+            if not re.fullmatch(r"\+?[0-9*#]+", number) or "Kilka" in str(exc):
+                raise HTTPException(422, str(exc)) from exc
     if not number:
         raise HTTPException(422, "Wpisz numer odbiorcy.")
     if not re.fullmatch(r"\+48[0-9]{9}", number) and not sms.confirmed:

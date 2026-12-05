@@ -2,6 +2,29 @@
 
 Serwis udostępnia REST i MCP pod wspólnym portem **37841**, a panel SMS na oddzielnym porcie **38473**. Panel umożliwia wysyłkę, odczyt i usuwanie SMS-ów oraz konfigurację przekazywania nowych wiadomości na e-mail.
 
+## Dostęp i aktualizacje
+
+| Adres | Przeznaczenie | Uwierzytelnienie |
+|---|---|---|
+| `https://sms.xlap.pl/` | Panel i książka adresowa | Sesja Cloudflare Access |
+| `https://sms.xlap.pl/mcp` | MCP dla klientów OAuth | Managed OAuth Cloudflare Access. Aplikacja sprawdza podpis JWT, wystawcę, termin ważności i audience aplikacji MCP. |
+| `https://mcp.sms.xlap.pl/mcp` | MCP dla klientów z prostym tokenem | `Authorization: Bearer <API_TOKEN>` |
+| `https://sms.xlap.pl/sms.do` | Wysyłka zgodna z opisanym zakresem SMSAPI | `Authorization: Bearer <API_TOKEN>` |
+
+Wszystkie cztery trasy przechodzą przez tunel. Dla ostatnich dwóch ścieżek skonfiguruj wyjątek Access. Dla ścieżki OAuth ustaw na serwerze `CF_ACCESS_ISSUER` (adres organizacji HTTPS) oraz `CF_ACCESS_MCP_AUD` (audience aplikacji). W LAN działa Bearer.
+
+### Książka adresowa i wybór odbiorcy
+
+W panelu **Książka adresowa → Dodaj** zapisz imię i nazwisko, pseudonim, telefon i e-mail. SQLite przydziela trwałe ID. Pola `number` w JSON wysyłki SMS i `to` w JSON e-maila przyjmują ID, nazwę, pseudonim, telefon albo e-mail. Przykład MCP: `{"name":"send_email","arguments":{"mail":{"to":"Tomek","subject":"Stan","text":"Gotowe"}}}`. Resolver najpierw sprawdza pełne dopasowanie bez rozróżniania wielkości liter. Pełny adres kanału można podać bez zakładania kontaktu. Jedno częściowe dopasowanie wybiera kontakt. Przy kilku zgodnych rekordach należy podać ID. Brak danych danego kanału powoduje błąd przed wysyłką.
+
+### Pojemność skrzynki
+
+Proces co 30 sekund odczytuje pojemność i sumę wiadomości odebranych, wysłanych oraz szkiców oddzielnie dla modemu i SIM. Od progu **pojemność minus 10** usuwa jeden najstarszy wpis w danej pamięci w cyklu. Porównuje czas z firmware i ID przy jednakowym czasie. Niepełna lista albo nieczytelna data wstrzymuje usuwanie.
+
+### Publikacja i aktualizacja Synology
+
+Push do `main` uruchamia Ruff, budowę i E2E przez HTTP na obu portach kontenera. Dopiero po sukcesie workflow publikuje przetestowany obraz na Docker Hub z tagami SHA i `latest`. Test korzysta z trybu `test=1` ścieżki SMSAPI. Na NAS projekt Compose używa `concept5400/zte-mf297d:latest` oraz etykiet `wud.watch=true`, `wud.watch.digest=true` i `wud.trigger.include=docker.basicmemory`, zgodnych z nazwą działającego wyzwalacza WUD.
+
 ## Uruchomienie na Synology przez Portainer
 
 Kontener **MODEM-LTE** musi mieć trasę do routera oraz połączenie z API Resend. Poniżej przykład definicji stosu. W Portainerze ustaw zmienne środowiskowe lub wczytaj je z pliku przygotowanego według `.env.example`. `TUNNEL_NETWORK` oznacza istniejącą sieć Docker współdzieloną z procesem cloudflared. `LOGIN_DOCKERHUB` to nazwa konta publikującego obraz.
@@ -236,8 +259,8 @@ Panel grupuje wiadomości według numeru. W widoku rozmowy podaje kierunek, nazw
 |---|---|
 | `GET /` | Widok rozmów. |
 | `GET /preferences` | Pole `default_number` wskazuje odbiorcę nowej rozmowy. |
-| `GET /contacts` | Lista kontaktów SQLite z polami `id`, `name` i `number`. Pusty numer oznacza brak konfiguracji. |
-| `POST /contacts` | Dodaj kontakt. JSON z wymaganymi polami tekstowymi `name` i `number`. Zwraca kontakt i HTTP 201. |
+| `GET /contacts` | Lista kontaktów SQLite z polami `id`, `name`, `number`, `email` i `nickname`. Pusty numer oznacza brak konfiguracji. |
+| `POST /contacts` | Dodaj kontakt. JSON z nazwą `name` i polami `number`, `email`, `nickname`. Zwraca kontakt i HTTP 201. |
 | `PUT /contacts/{id}` | Zmień nazwę i numer. Zwraca kontakt lub 409 dla zajętego numeru. |
 | `DELETE /contacts/{id}` | Usuń kontakt, zwraca jego ID. Brak kontaktu zwraca 404. |
 | `GET /sms`, `DELETE /sms/{message_id}` | Lista i usuwanie jak w REST. |

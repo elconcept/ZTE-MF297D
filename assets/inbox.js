@@ -123,7 +123,7 @@ $('forward').onsubmit=async e=>{
   catch(err){$('forwardStatus').textContent=err.message;}finally{$('save').disabled=false;}
 };
 function setTab(showBook){
-  book=showBook;
+  book=showBook;document.body.classList.toggle("directory",book);
   document.body.classList.remove('open');
   $('bookTab').setAttribute('aria-pressed',String(book));
   $('inboxTab').setAttribute('aria-pressed',String(!book));
@@ -137,16 +137,18 @@ function editContact(c){
   editing=c?.id??null;
   $('entryTitle').textContent=c?'Edytuj kontakt':'Dodaj kontakt';
   $('entryName').value=c?.name||'';$('entryNumber').value=c?.number||'';
+  $('entryNick').value=c?.nickname||'';$('entryEmail').value=c?.email||'';
   $('entryError').textContent='';$('entry').showModal();
 }
 function renderContacts(){
-  const rows=[];
-  for(const c of contacts.filter(c=>matches(c.name+' '+c.number))){
-    const row=node('div','contactRow',''),action=node('button','thread',''),summary=node('span','summary','');
-    summary.append(node('strong','',c.name),node('small','',c.number||'Uzupełnij numer'));
-    action.append(node('span','avatar',initials(c.name)),summary);
+  const table=node('table','directoryTable',''),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const label of ['ID','Imię i nazwisko','Pseudonim','Telefon','E-mail','Akcje'])head.append(node('th','',label));
+  for(const c of contacts.filter(c=>matches([c.id,c.name,c.nickname,c.number,c.email].join(' ')))){
+    const row=body.insertRow(), action=node('button','openContact',c.name);
+    row.insertCell().textContent=c.id;row.insertCell().append(action);
+    for(const value of [c.nickname,c.number,c.email])row.insertCell().textContent=value||'—';
     action.onclick=()=>{if(!c.number)return editContact(c);setTab(false);select(key(c.number));};
-    const actions=node('div','contactActions',''),edit=node('button','','Edytuj'),del=node('button','','Usuń');
+    const actions=row.insertCell(),edit=node('button','','Edytuj'),del=node('button','','Usuń');
     edit.onclick=()=>editContact(c);
     del.onclick=async()=>{
       if(del.textContent==='Usuń'){del.textContent='Potwierdź usunięcie';return;}
@@ -154,9 +156,9 @@ function renderContacts(){
       try{await request('/contacts/'+c.id,'DELETE');await loadContacts();render();}
       catch(e){notice(e.message);del.disabled=false;}
     };
-    actions.append(edit,del);row.append(action,actions);rows.push(row);
+    actions.append(edit,del);
   }
-  $('threads').replaceChildren(...(rows.length?rows:[node('p','','Brak pasujących kontaktów.')]));
+  $('threads').replaceChildren(table);
 }
 async function loadContacts(){
   contacts=await request('/contacts');
@@ -168,7 +170,7 @@ async function loadContacts(){
 $('entryForm').onsubmit=async e=>{
   e.preventDefault();const button=e.submitter;button.disabled=true;
   try{
-    await request(editing===null?'/contacts':'/contacts/'+editing,editing===null?'POST':'PUT',{name:$('entryName').value,number:$('entryNumber').value});
+    await request(editing===null?'/contacts':'/contacts/'+editing,editing===null?'POST':'PUT',{name:$('entryName').value,number:$('entryNumber').value,nickname:$('entryNick').value,email:$('entryEmail').value});
     await loadContacts();$('entry').close();render();
   }catch(err){$('entryError').textContent=err.message;}finally{button.disabled=false;}
 };

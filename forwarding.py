@@ -47,8 +47,8 @@ class Forwarder:
         with self.database() as db:
             row = db.execute("SELECT enabled,recipient FROM settings WHERE id=1").fetchone()
             count = db.execute("SELECT COUNT(*) FROM pending").fetchone()[0]
-        return dict(enabled=bool(row["enabled"]), recipient=row["recipient"],
-                    pending=count, last_error=self.last_error)
+        return {"enabled": bool(row["enabled"]), "recipient": row["recipient"],
+                    "pending": count, "last_error": self.last_error}
 
     async def incoming(self):
         found = {}

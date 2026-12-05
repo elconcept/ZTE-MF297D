@@ -3,3 +3,4 @@ httpx<1
 mcp>=1.12,<2
 python-dotenv<2
 uvicorn<1
+pyjwt[crypto]>=2.10,<3
