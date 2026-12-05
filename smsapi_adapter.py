@@ -1,5 +1,7 @@
 """HTTP adapter for immediate SMSAPI sends over the local SIM."""
 
+from addressbook import contacts_config
+
 import os
 import re
 import secrets
@@ -97,20 +99,6 @@ def dimensions(message):
     return gsm, length, parts
 
 
-def contacts_config():
-    return [
-        {"name": "Natalia Czaplińska", "number": os.getenv("TEL_NATALIA") or ""},
-        {"name": "Tomek Kaczmarczyk", "number": os.getenv("TEL_TOMEK") or ""},
-        {
-            "name": "Tomek Kaczmarczyk Firmowy",
-            "number": os.getenv("TEL_TOMEK_FIRMOWY")
-            or os.getenv("TEL_NUMBER")
-            or os.getenv("TEL_NUMER")
-            or "",
-        },
-    ]
-
-
 def record_idx(idx, check, test):
     path = Path(os.getenv("DATA_DIR", "data")) / "smsapi-idx.db"
     with closing(sqlite3.connect(path)) as db, db:
@@ -171,9 +159,10 @@ def routes(router):
         ):
             return {"size": 0, "collection": []}
         rows = []
-        for i, contact in enumerate(contacts_config(), 1):
+        for contact in contacts_config():
+            i = contact["id"]
             number = digits(re.sub(r"[\s().-]", "", contact["number"]))
-            first, last = contact["name"].split(" ", 1)
+            first, _, last = contact["name"].partition(" ")
             if not number or (phone_number and number != digits(phone_number)):
                 continue
             if first_name.casefold() not in first.casefold():

@@ -8,7 +8,7 @@ Address = Annotated[str, Field(max_length=254, pattern=r"^[^\s@<>;,]+@[^\s@<>;,]
 
 
 class Mail(BaseModel):
-    to: Address
+    to: Address = Field(default_factory=lambda: os.getenv("EMAIL_DEFAULT_TO", ""), validate_default=True)
     subject: Annotated[str, Field(min_length=1, max_length=250)]
     text: Annotated[str, Field(min_length=1, max_length=100000)]
 

@@ -2,122 +2,13 @@
 <html lang="pl">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rozmowy · MODEM-LTE</title>
-<style>
-:root{color-scheme:light;--ink:#221c2e;--plum:#32213f;--accent:#683686;--line:#e6e1ea;--muted:#6d6673;font:16px/1.45 "Inter","Segoe UI",sans-serif;color:var(--ink)}
-*{box-sizing:border-box}body{margin:0;background:#faf9fb}button,input,textarea,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;border-radius:8px;background:#f0ecf3;padding:.5rem .85rem}button:disabled,option:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #aa72d0;outline-offset:2px}
-main{height:100vh;height:100dvh;display:grid;grid-template-columns:clamp(240px,27vw,350px) minmax(0,1fr)}
-aside{background:var(--plum);color:white;display:flex;flex-direction:column;min-height:0}aside header,aside footer{padding:18px}aside header{border-bottom:1px solid #ffffff25}.line{display:flex;align-items:center;justify-content:space-between;gap:12px}aside header small{font-weight:600;letter-spacing:.03em;color:#e3cce9}h1{font-size:26px;margin:6px 0}aside button,aside select{background:#ffffff15;color:white}aside select option{background:var(--plum)}select,input{border:1px solid var(--line);border-radius:8px;background:white;padding:.45rem}.threads{flex:1;overflow:auto;padding:8px}.thread{width:100%;display:flex;align-items:center;gap:12px;padding:12px;text-align:left;background:transparent}.thread:hover,.thread[aria-current=true]{background:#ffffff1f}.avatar{background:#e8d7f0;color:#48205a;display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;font-weight:700}.summary{min-width:0}.summary strong,.summary small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.summary small{color:#d8cadf}.thread[aria-current=true]{box-shadow:inset 3px 0 #deb6f4}
-.chat{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#fff}.chat header{border-bottom:1px solid var(--line);padding:16px clamp(16px,4vw,48px);display:flex;align-items:center;gap:12px}.chat h2,dialog h2{margin:0;font-size:21px}.muted,small{font-size:13px;color:var(--muted)}aside small{color:inherit}#feed{overflow:auto;padding:24px clamp(16px,4vw,48px);display:flex;flex-direction:column;gap:14px}.msg{align-self:flex-start;max-width:min(82%,66ch)}.sent{align-self:flex-end}.bubble{padding:10px 15px;border-radius:14px 14px 14px 3px;background:#f2eff4;overflow-wrap:anywhere;white-space:pre-wrap;margin:4px 0}.sent .bubble{background:#e8dcf3;border-radius:14px 14px 3px 14px}.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.meta button{font-size:12px;padding:2px 6px;background:transparent;color:var(--muted)}.compose{margin:10px clamp(12px,4vw,48px) 18px;border:1px solid #c9c1d0;border-radius:14px;padding:10px 12px}.compose textarea{width:100%;resize:vertical;border:0;min-height:50px;padding:5px}.primary{background:var(--accent);color:white;font-weight:600}.notice{margin:0 12px 8px;color:#75421e}.notice:empty{display:none}.blank{margin:auto;color:var(--muted);text-align:center}
-dialog{border:1px solid var(--line);border-radius:16px;width:min(420px,95vw);padding:24px}dialog::backdrop{background:#20172980}dialog form{display:grid;gap:14px}dialog label{display:grid;gap:4px}dialog input:not([type=checkbox]),dialog select{width:100%}.back{display:none}[hidden]{display:none!important}
-@media(max-width:680px){main{grid-template-columns:1fr}body:not(.open) .chat,body.open aside{display:none}.back{display:inline-block}.msg{max-width:92%}}
-</style>
-<main><aside><header><small>MODEM-LTE</small><div class="line"><h1>Rozmowy</h1><button id="new" aria-label="Nowa rozmowa">＋ Nowa</button></div></header>
+<link rel="stylesheet" href="/assets/inbox.css">
+<main><nav class="rail" aria-label="Nawigacja"><span class="brand" title="MODEM-LTE">M</span><button id="inboxTab" aria-label="Rozmowy" title="Rozmowy" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 9h8M8 12h5"/></svg></button><button id="bookTab" aria-label="Książka adresowa" title="Książka adresowa"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="3"/><circle cx="12.5" cy="10" r="2"/><path d="M9 16c1-3 6-3 7 0M3 7h3M3 12h3M3 17h3"/></svg></button></nav>
+<aside><header><small>MODEM-LTE / SMS</small><div class="line"><h1 id="listTitle">Rozmowy</h1><button id="new" title="Nowa rozmowa">＋ Nowa</button></div><input id="search" type="search" placeholder="Szukaj rozmowy…" aria-label="Szukaj"></header>
 <nav class="threads" id="threads" aria-label="Rozmowy SMS"></nav><footer class="line"><select id="store" aria-label="Pamięć wiadomości"><option value="1">Modem</option><option value="0">Karta SIM</option></select><button id="settings">Przekazywanie</button></footer></aside>
 <section class="chat"><header><button class="back" id="back" aria-label="Wróć do rozmów">←</button><span class="avatar" id="avatar">#</span><div><h2 id="title">Wybierz rozmowę</h2><small id="subtitle"></small></div></header>
 <div id="feed" aria-label="Historia rozmowy"></div><div><p id="status" role="status" class="notice"></p><form id="compose" class="compose"><textarea id="message" aria-label="Treść SMS" maxlength="160" placeholder="Napisz wiadomość…" required></textarea><div class="line"><small id="count">0 / 160</small><button class="primary" id="send">Wyślij SMS ↗</button></div></form></div></section></main>
+<dialog id="entry"><form id="entryForm"><h2 id="entryTitle">Dodaj kontakt</h2><label>Imię i nazwisko<input id="entryName" required maxlength="100" autocomplete="name"></label><label>Telefon<input id="entryNumber" type="tel" required maxlength="32" autocomplete="tel"></label><output id="entryError"></output><div class="line"><button class="cancel" type="button">Anuluj</button><button class="primary">Zapisz kontakt</button></div></form></dialog>
 <dialog id="newDialog"><form id="choose"><h2>Nowa rozmowa</h2><label>Odbiorca<select id="contact"></select></label><label id="manualLabel">Numer telefonu<input id="manual" type="tel" autocomplete="tel" placeholder="np. 123 456 789"></label><div class="line"><button type="button" class="cancel">Anuluj</button><button class="primary">Otwórz rozmowę</button></div></form></dialog>
 <dialog id="settingsDialog"><form id="forward"><h2>Przekazywanie SMS</h2><label>Adres e-mail<input id="recipient" type="email"></label><div><label style="display:inline"><input type="checkbox" id="enabled"> Przekazuj nowe wiadomości</label></div><output id="forwardStatus"></output><div class="line"><button class="cancel" type="button">Zamknij</button><button class="primary" id="save">Zapisz</button></div></form></dialog>
-<script>
-const $=id=>document.getElementById(id);
-const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
-const clean=s=>(s||'').replace(/[\s().-]/g,'');
-const key=s=>{const n=clean(s);return /^\d{9}$/.test(n)?'+48'+n:n};
-const initials=s=>s.split(' ').length>1?s.split(' ').slice(0,2).map(x=>x[0]).join(''):'#';
-let contacts=[], messages=[], selected=null, version=0, busy=false, loading=false;
-const drafts=new Map();
-const name=n=>contacts.find(c=>c.number && key(c.number)===n)?.name || n;
-async function request(path,method='GET',data){
-  const res=await fetch(path,{method,cache:'no-store',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
-  const body=await res.json();
-  if(!res.ok){const err=new Error(typeof body.detail==='string'?body.detail:'Błąd żądania HTTP '+res.status);err.detail=body.detail;throw err;}
-  return body;
-}
-function select(number,open=true){
-  if(selected!==null)drafts.set(selected,$('message').value);
-  selected=number;$('message').value=drafts.get(number)||'';
-  if(open)document.body.classList.add('open');
-  render(true);
-}
-function render(bottom=false){
-  const groups=new Map();
-  for(const item of messages){const n=key(item.number);if(!groups.has(n))groups.set(n,[]);groups.get(n).push(item);}
-  if(selected && !groups.has(selected))groups.set(selected,[]);
-  const buttons=[];
-  for(const [number,items] of groups){
-    const label=name(number)||'Bez numeru',btn=node('button','thread',''),summary=node('span','summary','');
-    btn.setAttribute('aria-current',String(number===selected));btn.onclick=()=>select(number);
-    summary.append(node('strong','',label),node('small','',items[0]?.text||number));
-    btn.append(node('span','avatar',initials(label)),summary);buttons.push(btn);
-  }
-  $('threads').replaceChildren(...buttons);
-  if(!buttons.length)$('threads').append(node('p','','Brak rozmów w tej pamięci.'));
-  const label=name(selected)||'Wybierz rozmowę';
-  $('title').textContent=label;$('subtitle').textContent=selected && label!==selected?selected:'';$('avatar').textContent=initials(label);
-  $('send').disabled=!selected||busy;$('message').disabled=!selected||busy;
-  $('count').textContent=$('message').value.length+' / 160';
-  const feed=$('feed'), nearEnd=feed.scrollHeight-feed.scrollTop-feed.clientHeight<45;
-  const rows=(groups.get(selected)||[]).slice().reverse().map(item=>{
-    const outgoing=String(item.tag)==='2', draft=String(item.tag)==='3';
-    const row=node('article',outgoing?'msg sent':'msg','');
-    const who=(outgoing?'Do: ':draft?'Szkic: ':'Od: ')+label+(selected!==label?' · '+selected:'');
-    const stamp=String(item.date||'').replace(/^(\d\d),(\d\d),(\d\d),(\d\d),(\d\d).*$/,'$3.$2.20$1 · $4:$5');
-    const meta=node('div','meta',stamp),del=node('button','','Usuń');
-    del.onclick=async()=>{if(!confirm('Usunąć ten SMS?'))return;del.disabled=true;try{await request('/sms/'+encodeURIComponent(item.id),'DELETE');await refresh();}catch(e){notice(e.message);del.disabled=false;}};
-    meta.append(del);row.append(node('small','',who),node('p','bubble',item.text??'Treść niedostępna'),meta);return row;
-  });
-  feed.replaceChildren(...(rows.length?rows:[node('p','blank',selected?'Napisz pierwszą wiadomość.':'Wybierz rozmowę lub rozpocznij nową.')]));
-  if(bottom||nearEnd)feed.scrollTop=feed.scrollHeight;
-}
-function notice(s){$('status').textContent=s;}
-async function refresh(){
-  const rev=++version;loading=true;
-  try{
-    const data=await request('/sms?limit=500&store='+$('store').value);
-    if(rev!==version)return;
-    const changed=JSON.stringify(messages)!==JSON.stringify(data.messages);
-    messages=data.messages;
-    if(selected===null && messages.length)select(key(messages[0].number),false);
-    else if(changed || !messages.length)render();
-  }catch(e){if(rev===version){notice(e.message);if(!messages.length)$('threads').replaceChildren(node('p','',e.message));}}
-  finally{if(rev===version)loading=false;}
-}
-$('new').onclick=()=>{$('newDialog').showModal();};
-$('contact').onchange=()=>{$('manualLabel').hidden=!!$('contact').value;$('manual').required=!$('contact').value;};
-$('choose').onsubmit=e=>{e.preventDefault();const n=key($('contact').value||$('manual').value);if(!n)return;select(n);$('newDialog').close();$('message').focus();};
-$('back').onclick=()=>document.body.classList.remove('open');
-document.querySelectorAll('.cancel').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-$('store').onchange=()=>{messages=[];select(null,false);refresh();};
-$('message').oninput=()=>{$('count').textContent=$('message').value.length+' / 160';};
-$('compose').onsubmit=async e=>{
-  e.preventDefault();if(busy||!selected)return;
-  const number=selected,text=$('message').value,payload={number,message:text};
-  busy=true;render();notice('Wysyłanie…');
-  try{
-    try{await request('/sms','POST',payload);}
-    catch(err){if(!err.detail?.confirm_number)throw err;
-      if(!confirm('Nietypowy numer: '+err.detail.confirm_number+'. Czy na pewno wysłać SMS dokładnie na ten numer?')){notice('Anulowano wysyłkę.');return;}
-      await request('/sms','POST',{...payload,confirmed:true});
-    }
-    drafts.delete(number);if(selected===number)$('message').value='';
-    notice('Modem potwierdził wysyłkę.');await refresh();
-  }catch(err){notice(err.message);}finally{busy=false;render();}
-};
-$('settings').onclick=async()=>{
-  $('settingsDialog').showModal();$('save').disabled=true;
-  try{const state=await request('/forwarding');$('recipient').value=state.recipient||'';$('enabled').checked=state.enabled;$('forwardStatus').textContent=state.last_error||'';$('save').disabled=false;}
-  catch(e){$('forwardStatus').textContent=e.message;}
-};
-$('forward').onsubmit=async e=>{
-  e.preventDefault();$('save').disabled=true;
-  try{await request('/forwarding','PUT',{enabled:$('enabled').checked,recipient:$('recipient').value||null});$('settingsDialog').close();}
-  catch(err){$('forwardStatus').textContent=err.message;}finally{$('save').disabled=false;}
-};
-async function init(){
-  try{contacts=await request('/contacts');}catch(e){notice(e.message);}
-  for(const c of contacts){const opt=new Option(c.name+(c.number?' · '+c.number:' · brak numeru'),c.number||'missing-'+c.name);opt.disabled=!c.number;$('contact').add(opt);}
-  $('contact').add(new Option('Wpisz numer ręcznie',''));$('contact').selectedIndex=[...$('contact').options].findIndex(x=>!x.disabled);$('contact').onchange();
-  render();await refresh();
-  setInterval(()=>{if(!document.hidden&&!busy&&!loading)refresh();},15000);
-}
-init();
-</script></html>
+<script src="/assets/inbox.js"></script></html>

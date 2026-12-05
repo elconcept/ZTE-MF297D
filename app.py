@@ -7,12 +7,13 @@ from typing import Annotated
 
 from fastapi import FastAPI
 from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.responses import JSONResponse
 
 from forwarding import Forwarder, Settings
 from mailer import Mail, MailError, deliver
 from router import Router, RouterError
+from addressbook import default_phone, normalize
 from smsapi_adapter import routes as smsapi_routes
 
 router = Router()
@@ -48,22 +49,31 @@ async def router_error(request, exc):
 
 class SMS(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=160)]
-    number: Annotated[str, Field(pattern=r"^\+[1-9][0-9]{6,14}$")] | None = None
+    number: str | None = None
+
+    @field_validator("number")
+    @classmethod
+    def validate_number(cls, value):
+        if value is None:
+            return None
+        number = normalize(value)
+        if not re.fullmatch(r"\+[1-9][0-9]{6,14}", number):
+            raise ValueError("Podaj dziewięć cyfr lub numer międzynarodowy z +.")
+        return number
 
 
 @api.post("/sms")
 @mcp.tool()
 async def send_sms(sms: SMS) -> dict:
-    """Wyślij SMS. Pominięcie numeru wybiera TEL_NUMBER."""
-    number = sms.number or os.getenv("TEL_NUMBER") or os.getenv("TEL_NUMER", "")
+    """Wyślij SMS. Wymagana treść, opcjonalny numer. Domyślnie do Tomka."""
+    number = sms.number or default_phone()
     if not re.fullmatch(r"\+[1-9][0-9]{6,14}", number):
-        raise RouterError("Ustaw domyślny numer w formacie E.164 lub podaj number.")
+        raise RouterError("Ustaw SMS_DEFAULT_TO lub podaj numer odbiorcy.")
     async with router.session() as session:
         return await session.send(number, sms.message)
 
 
 @api.get("/sms")
-@mcp.tool()
 async def list_sms(page: Annotated[int, Field(ge=0)] = 0,
                    limit: Annotated[int, Field(ge=1, le=500)] = 50,
                    store: Annotated[int, Field(ge=0, le=1)] = 1) -> dict:
@@ -83,7 +93,6 @@ async def list_sms(page: Annotated[int, Field(ge=0)] = 0,
 
 
 @api.delete("/sms/{message_id}")
-@mcp.tool()
 async def delete_sms(message_id: Annotated[int, Field(ge=0)]) -> dict:
     """Usuń jedną wiadomość o wskazanym identyfikatorze."""
     async with router.session() as session:
@@ -92,7 +101,6 @@ async def delete_sms(message_id: Annotated[int, Field(ge=0)]) -> dict:
 
 
 @api.get("/sms/capacity")
-@mcp.tool()
 async def sms_capacity() -> dict:
     """Odczytaj liczniki SMS i pojemność pamięci."""
     async with router.session() as session:
@@ -100,7 +108,6 @@ async def sms_capacity() -> dict:
 
 
 @api.get("/status")
-@mcp.tool()
 async def modem_status() -> dict:
     """Odczytaj wersję firmware, stan LTE oraz RSRP."""
     async with router.session() as session:

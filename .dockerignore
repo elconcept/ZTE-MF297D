@@ -9,3 +9,7 @@
 !serve.py
 !inbox.html
 !smsapi_adapter.py
+
+!addressbook.py
+!assets/
+!assets/*

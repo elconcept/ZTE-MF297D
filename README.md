@@ -21,6 +21,8 @@ services:
     environment:
       ZTE_IP: ${ZTE_IP:-192.168.0.1}
       PASSWORD: ${PASSWORD:?}
+      SMS_DEFAULT_TO: ${SMS_DEFAULT_TO:-}
+      EMAIL_DEFAULT_TO: ${EMAIL_DEFAULT_TO:-}
       TEL_NUMBER: ${TEL_NUMBER:-}
       TEL_NATALIA: ${TEL_NATALIA:-}
       TEL_TOMEK: ${TEL_TOMEK:-}
@@ -50,8 +52,10 @@ Port GUI pozostaje wewnętrzny w sieci Docker. Panel i jego trasy SMS nie mają 
 |---|---|
 | `ZTE_IP` | IPv4 modemu, domyślnie `192.168.0.1`. Alias `ZTE_I`. |
 | `PASSWORD` | Wymagane hasło panelu ZTE. |
-| `TEL_NUMBER` | Opcjonalny domyślny numer SMS w formacie E.164. Alias `TEL_NUMER`. |
-| `TEL_NATALIA`, `TEL_TOMEK`, `TEL_TOMEK_FIRMOWY` | Numery trzech kontaktów w panelu. Dla numeru firmowego domyślną wartością jest `TEL_NUMBER`. |
+| `SMS_DEFAULT_TO` | Domyślny odbiorca wiadomości SMS w GUI, REST i MCP. W razie pominięcia pobierany z `TEL_TOMEK`. |
+| `EMAIL_DEFAULT_TO` | Domyślny odbiorca wysyłki e-mail w REST i MCP. |
+| `TEL_NUMBER` | Historyczna zmienna konfiguracji numeru SIM. |
+| `TEL_NATALIA`, `TEL_TOMEK`, `TEL_TOMEK_FIRMOWY` | Numery do pierwszego zasilenia książki adresowej. Późniejsze zmiany zapisuj w panelu. |
 | `API_TOKEN` | Wymagany token ASCII do REST i MCP. |
 | `RESEND_API_KEY` | Klucz Resend z prawem wysyłki, potrzebny dla e-maili i forwardowania. |
 | `RESEND_FROM` | Nadawca Resend, domyślnie `modem@xlap.pl`. |
@@ -110,10 +114,10 @@ Każde żądanie, również pobranie schematu i otwarcie strumienia SSE, wymaga 
 | Wyślij e-mail | `POST /emails` | `send_email` |
 | Konfiguracja forwardowania | `GET /forwarding`, `PUT /forwarding` | Panel i REST |
 | Wyślij SMS | `POST /sms` | `send_sms` |
-| Odczytaj stronę wiadomości | `GET /sms` | `list_sms` |
-| Usuń pojedynczą wiadomość | `DELETE /sms/{message_id}` | `delete_sms` |
-| Sprawdź pamięć wiadomości | `GET /sms/capacity` | `sms_capacity` |
-| Odczytaj stan modemu | `GET /status` | `modem_status` |
+| Odczytaj stronę wiadomości | `GET /sms` | — |
+| Usuń pojedynczą wiadomość | `DELETE /sms/{message_id}` | — |
+| Sprawdź pamięć wiadomości | `GET /sms/capacity` | — |
+| Odczytaj stan modemu | `GET /status` | — |
 
 ### POST /sms · send_sms
 
@@ -122,7 +126,7 @@ Wysyła wiadomość z karty SIM modemu. REST przyjmuje obiekt JSON w treści ż�
 | Pole | Typ | Wymagane | Reguła |
 |---|---|---|---|
 | `message` | string | tak | 1–160 znaków. Długość rozliczanego segmentu SMS zależy od kodowania. |
-| `number` | string lub null | nie | Znak `+` i 7–15 cyfr, pierwsza od 1 do 9. Pominięcie lub `null` wybiera `TEL_NUMBER`. |
+| `number` | string lub null | nie | Dziewięć cyfr krajowych lub międzynarodowy numer E.164. Spacje, kropki, myślniki i nawiasy są pomijane. Domyślny odbiorca po pominięciu lub podaniu null pochodzi z konfiguracji `SMS_DEFAULT_TO`. |
 
 ```sh
 curl -H "$AUTH" -H 'Content-Type: application/json' \
@@ -133,9 +137,9 @@ curl -H "$AUTH" -H 'Content-Type: application/json' \
 
 **Wynik REST 200** `{"status":"success"}`. Modem zakończył wysyłkę. Potwierdzenie odbioru przez telefon jest odrębnym zdarzeniem. Ponowienie wywołania może wysłać drugą wiadomość.
 
-### GET /sms · list_sms
+### GET /sms
 
-Parametry REST są w query string. MCP przyjmuje te same pola bezpośrednio w `arguments`. Wszystkie są opcjonalne.
+Parametry REST są w query string. Wszystkie są opcjonalne.
 
 | Pole | Typ | Domyślnie | Znaczenie |
 |---|---|---:|---|
@@ -147,8 +151,6 @@ Parametry REST są w query string. MCP przyjmuje te same pola bezpośrednio w `a
 curl -H "$AUTH" "$BASE/sms?page=0&limit=10&store=1"
 ```
 
-**MCP** `{"name":"list_sms","arguments":{"page":0,"limit":10,"store":1}}`
-
 **Wynik REST 200** zawiera tablicę `messages`. Pusta strona ma postać `{"messages":[]}`.
 
 ```json
@@ -157,20 +159,18 @@ curl -H "$AUTH" "$BASE/sms?page=0&limit=10&store=1"
 
 Do usuwania użyj `id`. Pole `number` identyfikuje drugą stronę korespondencji. Wrapper dekoduje szesnastkowe `content` jako UTF-16BE do pola `text`. Błąd dekodowania daje `text: null`; oryginalna treść pozostaje w `content`. Pola `date` (czas), `tag` (oznaczenie wpisu) i `draft_group_id` (grupa szkicu) mają format firmware.
 
-### DELETE /sms/{message_id} · delete_sms
+### DELETE /sms/{message_id}
 
-Wymagany parametr ścieżki `message_id` jest liczbą całkowitą ≥ 0. W MCP podaj go jako liczbę JSON. Wybierz ID z aktualnej listy. Operacja usuwa wskazany wpis z modemu.
+Wymagany parametr ścieżki `message_id` jest liczbą całkowitą ≥ 0. Wybierz ID z aktualnej listy. Operacja usuwa wskazany wpis z modemu.
 
 ```sh
 # Ustaw MESSAGE_ID na identyfikator wpisu przeznaczonego do usunięcia.
 curl -X DELETE -H "$AUTH" "$BASE/sms/${MESSAGE_ID}"
 ```
 
-**MCP** `{"name":"delete_sms","arguments":{"message_id":18}}`
-
 **Wynik REST 200** `{"status":"success"}`. Aby potwierdzić stan skrzynki, pobierz ponownie listę wiadomości.
 
-### GET /sms/capacity · sms_capacity
+### GET /sms/capacity
 
 Bez parametrów. Zwraca pojemność i wykorzystanie obu pamięci. Prefiks `sms_nv_` oznacza pamięć modemu, a `sms_sim_` pamięć SIM. W każdej grupie `total` to pojemność, `rev_total` to liczba odebranych, `send_total` wysłanych, a `draftbox_total` szkiców. Przed obliczaniem sum zamień wartości na liczby.
 
@@ -178,23 +178,19 @@ Bez parametrów. Zwraca pojemność i wykorzystanie obu pamięci. Prefiks `sms_n
 curl -H "$AUTH" "$BASE/sms/capacity"
 ```
 
-**MCP** `{"name":"sms_capacity","arguments":{}}`
-
 **Przykład wyniku REST 200**
 
 ```json
 {"sms_nv_total":"100","sms_nv_rev_total":"14","sms_nv_send_total":"2","sms_nv_draftbox_total":"1","sms_sim_total":"25","sms_sim_rev_total":"0","sms_sim_send_total":"0","sms_sim_draftbox_total":"0"}
 ```
 
-### GET /status · modem_status
+### GET /status
 
 Bez parametrów. Zwraca identyfikatory oprogramowania (`wa_inner_version`, `cr_version`), technologię radiową (`network_type`), stan sesji danych (`ppp_status`) i moc sygnału referencyjnego LTE w dBm (`lte_rsrp`).
 
 ```sh
 curl -H "$AUTH" "$BASE/status"
 ```
-
-**MCP** `{"name":"modem_status","arguments":{}}`
 
 **Przykład wyniku REST 200**
 
@@ -204,7 +200,7 @@ curl -H "$AUTH" "$BASE/status"
 
 ### POST /emails · send_email
 
-Wysyła e-mail tekstowy przez Resend. Wymaga Bearer i skonfigurowanego nadawcy. Wszystkie pola są wymagane. `to` jest jednym adresem pocztowym (do 254 znaków), `subject` ma 1–250 znaków, a `text` 1–100000 znaków.
+Wysyła e-mail tekstowy przez Resend. Wymaga Bearer i skonfigurowanego nadawcy. Wymagane są temat i treść. Pominięcie `to` wybiera `EMAIL_DEFAULT_TO`. `to` jest jednym adresem pocztowym (do 254 znaków), `subject` ma 1–250 znaków, a `text` 1–100000 znaków.
 
 ```sh
 curl -H "$AUTH" -H 'Content-Type: application/json' --data '{"to":"kontakt@example.org","subject":"Stan łącza","text":"Połączenie działa."}' "$BASE/emails"
@@ -216,7 +212,7 @@ curl -H "$AUTH" -H 'Content-Type: application/json' --data '{"to":"kontakt@examp
 
 ### GET /forwarding i PUT /forwarding
 
-GET zwraca bieżące ustawienia i stan kolejki. PUT zapisuje przełącznik `enabled` (wymagany boolean) i opcjonalny `recipient` (adres e-mail). Pominięcie odbiorcy lub przekazanie null zachowuje ostatni adres. Pierwsze włączenie wymaga adresu. Odpowiedź 200 ma ten sam kształt w obu operacjach. Konfiguracja jest dostępna również w GUI. W katalogu MCP dodano wyłącznie narzędzie wysyłki e-maila.
+GET zwraca bieżące ustawienia i stan kolejki. PUT zapisuje przełącznik `enabled` (wymagany boolean) i opcjonalny `recipient` (adres e-mail). Pominięcie odbiorcy lub przekazanie null zachowuje ostatni adres. Pierwsze włączenie wymaga adresu. Odpowiedź 200 ma ten sam kształt w obu operacjach. Konfiguracja jest dostępna również w GUI.
 
 ```sh
 curl -H "$AUTH" "$BASE/forwarding"
@@ -234,17 +230,21 @@ Zmiana odbiorcy dotyczy nowo wykrytych SMS-ów. Wyłączenie zatrzymuje forwardi
 
 ### Trasy panelu WWW (port 38473)
 
-Panel grupuje wiadomości według numeru. W widoku rozmowy podaje kierunek, nazwę znanego kontaktu, numer oraz czas wiadomości. Wybierz **Nowa**, aby wskazać kontakt z listy albo wpisać numer ręcznie. Numery kontaktów są pobierane z konfiguracji serwera. Kontakty bez przypisanego numeru są oznaczone na liście. Odczyt, wysyłka, usuwanie i zapis ustawień działają asynchronicznie. Aktywna karta odświeża rozmowy co 15 sekund.
+Panel grupuje wiadomości według numeru. W widoku rozmowy podaje kierunek, nazwę znanego kontaktu, numer oraz czas wiadomości. Wybierz **Nowa**, aby wskazać kontakt z listy albo wpisać numer ręcznie. Książka adresowa umożliwia wyszukiwanie, dodawanie, edycję i usuwanie kontaktów oraz rozpoczęcie rozmowy. Usunięcie SMS aktualizuje bieżący wątek w miejscu. Kontakty bez przypisanego numeru są oznaczone na liście. Odczyt, wysyłka, usuwanie i zapis ustawień działają asynchronicznie. Aktywna karta odświeża rozmowy co 15 sekund.
 
 | Trasa GUI | Działanie |
 |---|---|
 | `GET /` | Widok rozmów. |
-| `GET /contacts` | Lista trzech obiektów z polami `name` i `number`. Pusty numer oznacza brak konfiguracji. |
+| `GET /preferences` | Pole `default_number` wskazuje odbiorcę nowej rozmowy. |
+| `GET /contacts` | Lista kontaktów SQLite z polami `id`, `name` i `number`. Pusty numer oznacza brak konfiguracji. |
+| `POST /contacts` | Dodaj kontakt. JSON z wymaganymi polami tekstowymi `name` i `number`. Zwraca kontakt i HTTP 201. |
+| `PUT /contacts/{id}` | Zmień nazwę i numer. Zwraca kontakt lub 409 dla zajętego numeru. |
+| `DELETE /contacts/{id}` | Usuń kontakt, zwraca jego ID. Brak kontaktu zwraca 404. |
 | `GET /sms`, `DELETE /sms/{message_id}` | Lista i usuwanie jak w REST. |
 | `POST /sms` | Pola `message`, `number` i opcjonalne `confirmed` (domyślnie false). Po usunięciu odstępów, nawiasów, kropek i myślników panel dopisuje `+48` do dziewięciu cyfr. Akceptuje również `+48` i dziewięć cyfr. Dla innego niepustego adresu serwer zwraca 409 z `{"detail":{"confirm_number":"8080"}}`. Dopiero po potwierdzeniu panel ponawia żądanie z `confirmed:true` i wysyła na pokazany adres, np. krótki numer bez prefiksu. Wynik wysyłki zależy od modemu i operatora. |
 | `GET /forwarding`, `PUT /forwarding` | Stan i zapis ustawień przekazywania jak w REST. |
 
-Żądania panelu korzystają z sesji Cloudflare Access. Reguła potwierdzania nietypowego numeru dotyczy portu GUI. REST i MCP na porcie 37841 przyjmują numer w formacie E.164.
+Żądania panelu korzystają z sesji Cloudflare Access. Reguła potwierdzania nietypowego numeru dotyczy portu GUI. REST i MCP na porcie 37841 przyjmują również dziewięć cyfr bez prefiksu.
 
 ### GET /openapi.json
 
@@ -288,7 +288,6 @@ rpc() {
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"zte-cli","version":"1"}}}'
 rpc '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-rpc '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"modem_status","arguments":{}}}'
 ```
 
 `tools/list` zwraca nazwy i schematy wejścia w `result.tools[].inputSchema`. Przy `tools/call` odczytaj `result.isError` i bloki `result.content`. Wynik operacji jest dostępny jako tekst JSON w bloku typu `text`. Przy błędzie narzędzia `isError` może być prawdziwe mimo HTTP 200. Błąd samego protokołu ma pole `error` w kopercie JSON-RPC.
