@@ -52,15 +52,20 @@ class ChatSMS(BaseModel):
     confirmed: bool = False
 
 
+@gui.get("/contacts/resolve")
+def chat_recipient(value: str):
+    try:
+        return {"number": resolve(value, "number")}
+    except ValueError as exc:
+        number = normalize(value)
+        if re.fullmatch(r"\+?[0-9*#]+", number) and str(exc).startswith("Nie znaleziono"):
+            return {"number": number}
+        raise HTTPException(422, str(exc)) from exc
+
+
 @gui.post("/sms")
 async def chat_send(sms: ChatSMS):
-    number = normalize(sms.number if sms.number is not None else default_phone())
-    if sms.number is not None:
-        try:
-            number = resolve(sms.number, "number")
-        except ValueError as exc:
-            if not re.fullmatch(r"\+?[0-9*#]+", number) or "Kilka" in str(exc):
-                raise HTTPException(422, str(exc)) from exc
+    number = chat_recipient(sms.number)["number"] if sms.number is not None else default_phone()
     if not number:
         raise HTTPException(422, "Wpisz numer odbiorcy.")
     if not re.fullmatch(r"\+48[0-9]{9}", number) and not sms.confirmed:

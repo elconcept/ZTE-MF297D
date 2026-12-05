@@ -89,7 +89,14 @@ async function refresh(){
 }
 $('new').onclick=()=>{if(book)editContact();else $('newDialog').showModal();};
 $('contact').onchange=()=>{$('manualLabel').hidden=!!$('contact').value;$('manual').required=!$('contact').value;};
-$('choose').onsubmit=e=>{e.preventDefault();const n=key($('contact').value||$('manual').value);if(!n)return;select(n);$('newDialog').close();$('message').focus();};
+$('choose').onsubmit=async e=>{
+  e.preventDefault();
+  const button=e.submitter;button.disabled=true;
+  try{
+    const number=$('contact').value || (await request('/contacts/resolve?value='+encodeURIComponent($('manual').value))).number;
+    select(number);$('newDialog').close();$('message').focus();
+  }catch(err){$('chooseError').textContent=err.message;}finally{button.disabled=false;}
+};
 $('back').onclick=()=>document.body.classList.remove('open');
 document.querySelectorAll('.cancel').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('store').onchange=()=>{messages=[];select(defaultNumber,false);refresh();};
@@ -176,7 +183,7 @@ $('entryForm').onsubmit=async e=>{
 };
 $('bookTab').onclick=()=>setTab(true);$('inboxTab').onclick=()=>setTab(false);
 $('search').oninput=()=>render();
-for(const id of ['manual','entryNumber'])$(id).onblur=()=>{$(id).value=key($(id).value);};
+for(const id of ['manual','entryNumber'])$(id).onblur=()=>{if(/^[+0-9\s().-]+$/.test($(id).value))$(id).value=key($(id).value);};
 async function init(){
   try{defaultNumber=(await request('/preferences')).default_number||null;selected=defaultNumber;await loadContacts();}catch(e){notice(e.message);}
   render();await refresh();

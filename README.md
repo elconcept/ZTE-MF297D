@@ -34,6 +34,10 @@ services:
   modem:
     image: ${LOGIN_DOCKERHUB}/zte-mf297d:latest
     container_name: MODEM-LTE
+    labels:
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: docker.basicmemory
     restart: unless-stopped
     ports:
       - "37841:37841"
@@ -42,6 +46,8 @@ services:
     networks:
       - tunnel
     environment:
+      CF_ACCESS_ISSUER: ${CF_ACCESS_ISSUER:-}
+      CF_ACCESS_MCP_AUD: ${CF_ACCESS_MCP_AUD:-}
       ZTE_IP: ${ZTE_IP:-192.168.0.1}
       PASSWORD: ${PASSWORD:?}
       SMS_DEFAULT_TO: ${SMS_DEFAULT_TO:-}
@@ -258,6 +264,7 @@ Panel grupuje wiadomości według numeru. W widoku rozmowy podaje kierunek, nazw
 | Trasa GUI | Działanie |
 |---|---|
 | `GET /` | Widok rozmów. |
+| `GET /contacts/resolve?value=...` | Rozpoznaje odbiorcę SMS przed otwarciem rozmowy. |
 | `GET /preferences` | Pole `default_number` wskazuje odbiorcę nowej rozmowy. |
 | `GET /contacts` | Lista kontaktów SQLite z polami `id`, `name`, `number`, `email` i `nickname`. Pusty numer oznacza brak konfiguracji. |
 | `POST /contacts` | Dodaj kontakt. JSON z nazwą `name` i polami `number`, `email`, `nickname`. Zwraca kontakt i HTTP 201. |

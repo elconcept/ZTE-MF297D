@@ -23,6 +23,7 @@ created.raise_for_status()
 entry = created.json()
 assert entry["number"] == "+48123456789"
 for key in [str(entry["id"]), contact["name"], "Odbior", contact["email"], contact["number"]]:
+    assert httpx.get(gui + "/contacts/resolve", params={"value": key}).json()["number"] == "+48123456789"
     result = httpx.post(api + "/sms.do", headers=headers, data={
         "to": key, "message": "Test", "format": "json", "test": "1"
     }).json()

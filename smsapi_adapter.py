@@ -154,7 +154,7 @@ def routes(router):
             raise HTTPException(400, "Unsupported sort field")
         if any(
             request.query_params.get(k)
-            for k in ("email", "gender", "birthday_date", "group_id")
+            for k in ("gender", "birthday_date", "group_id")
         ):
             return {"size": 0, "collection": []}
         rows = []
@@ -164,16 +164,19 @@ def routes(router):
             first, _, last = contact["name"].partition(" ")
             if not number or (phone_number and number != digits(phone_number)):
                 continue
+            email = request.query_params.get("email", "")
+            if email and email.casefold() != contact["email"].casefold():
+                continue
             if first_name.casefold() not in first.casefold():
                 continue
             if last_name.casefold() not in last.casefold():
                 continue
             if request.query_params.get("id", str(i)) != str(i):
                 continue
-            if q.casefold() in (contact["name"] + " " + number).casefold():
+            if q.casefold() in (" ".join((contact["name"], number, contact["email"], contact["nickname"]))).casefold():
                 rows.append(
                     {
-                        "id": str(i), "first_name": first, "last_name": last, "phone_number": number
+                        "id": str(i), "first_name": first, "last_name": last, "phone_number": number, "email": contact["email"]
                     }
                 )
         if order:
